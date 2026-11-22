@@ -1,4 +1,4 @@
-use crate::token::TokenKind;
+use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone)]
 pub struct Program {
@@ -19,6 +19,7 @@ pub enum Item {
     AsmBlock(AsmBlock),
     TraitDecl(TraitDecl),
     ImplDecl(ImplDecl),
+    MacroDecl(MacroDecl),
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +284,20 @@ pub struct ImplDecl {
     pub for_type: Type,                     // IMPL Foo FOR Bar
     pub generic_params: Vec<GenericParam>,  // IMPL [T] Foo FOR Bar[T]
     pub methods: Vec<Function>,             // method bodies
+}
+
+#[derive(Debug, Clone)]
+pub struct MacroParam {
+    pub name: String,
+    pub ty: Type,
+    pub is_variadic: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct MacroDecl {
+    pub name: String,
+    pub params: Vec<MacroParam>,
+    pub body: Vec<Token>,
 }
 
 #[derive(Debug, Clone)]

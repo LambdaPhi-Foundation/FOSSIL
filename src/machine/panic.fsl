@@ -1,0 +1,24 @@
+; MACHINE.panic — Platform panic/abort implementation
+; Implements CORE.panic platform primitives
+
+MACHINE
+MODULE panic
+    USE CORE.panic
+    USE MACHINE.win32
+    USE MACHINE.io_handles
+    USE CORE.io
+    USE CORE.fmt
+    USE CORE.err
+
+    ; Platform-specific stderr write for panic
+    FN platform_write_stderr(msg: Str): void
+        VAR h = _get_stderr()
+        VAR written: u32 = 0
+        WriteFile(h, msg.ptr, msg.len as u32, &written, null)
+    ENDFN
+
+    FN platform_abort(): void
+        ExitProcess(1)
+    ENDFN
+
+ENDMODULE

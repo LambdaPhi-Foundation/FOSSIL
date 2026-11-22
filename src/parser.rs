@@ -1,16 +1,27 @@
 use crate::ast::*;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
+use std::collections::HashMap;
 
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     input: String,
+    macros: HashMap<String, MacroDecl>,
+    expanded: Vec<Token>,
+    expanded_pos: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>, input: String) -> Self {
-        Self { tokens, pos: 0, input }
+        Self {
+            tokens,
+            pos: 0,
+            input,
+            macros: HashMap::new(),
+            expanded: Vec::new(),
+            expanded_pos: 0,
+        }
     }
 
     pub fn parse(&mut self) -> Result<Program, String> {
@@ -21,10 +32,14 @@ impl Parser {
         Ok(Program { items })
     }
 
-    // ---------- helpers ----------
+    // ---------- token stream with macro expansion buffer ----------
 
     fn peek(&self) -> &Token {
-        &self.tokens[self.pos]
+        if self.expanded_pos < self.expanded.len() {
+            &self.expanded[self.expanded_pos]
+        } else {
+            &self.tokens[self.pos]
+        }
     }
 
     fn peek_kind(&self) -> &TokenKind {
@@ -32,15 +47,34 @@ impl Parser {
     }
 
     fn advance(&mut self) -> &Token {
-        let tok = &self.tokens[self.pos];
-        if !matches!(tok.kind, TokenKind::Eof) {
-            self.pos += 1;
+        if self.expanded_pos < self.expanded.len() {
+            let result = &self.expanded[self.expanded_pos];
+            self.expanded_pos += 1;
+            result
+        } else {
+            let tok = &self.tokens[self.pos];
+            if !matches!(tok.kind, TokenKind::Eof) {
+                self.pos += 1;
+            }
+            tok
         }
-        tok
     }
 
     fn is_at_end(&self) -> bool {
-        matches!(self.peek_kind(), TokenKind::Eof)
+        self.expanded_pos >= self.expanded.len()
+            && matches!(self.peek_kind(), TokenKind::Eof)
+    }
+
+    fn push_expanded(&mut self, tokens: Vec<Token>) {
+        // Insert new tokens at the current expanded position, shifting existing ones
+        // This way newly expanded tokens are processed first
+        let mut new_expanded = Vec::with_capacity(self.expanded.len() - self.expanded_pos + tokens.len());
+        // Keep unexpanded tokens
+        new_expanded.extend(self.expanded[self.expanded_pos..].iter().cloned());
+        self.expanded_pos = 0;
+        // Insert new tokens before remaining old ones
+        new_expanded.splice(0..0, tokens.into_iter());
+        self.expanded = new_expanded;
     }
 
     fn peek_char(&self) -> char {
@@ -79,10 +113,14 @@ impl Parser {
             TokenKind::Extern => Ok(Item::ExternDecl(self.parse_extern_decl()?)),
             TokenKind::Use => Ok(Item::ImportDecl(self.parse_import_decl()?)),
             TokenKind::Const => Ok(Item::ConstDecl(self.parse_const_decl()?)),
-            TokenKind::Var => Ok(Item::VarDecl(self.parse_var_decl_item()?)),
+            TokenKind::Var => {
+                self.advance();
+                Ok(Item::VarDecl(self.parse_var_decl_item()?))
+            }
             TokenKind::AsmBlock(_) => Ok(Item::AsmBlock(self.parse_asm_block_from_token()?)),
             TokenKind::Trait => Ok(Item::TraitDecl(self.parse_trait_decl()?)),
             TokenKind::Impl => Ok(Item::ImplDecl(self.parse_impl_decl()?)),
+            TokenKind::Macro => Ok(Item::MacroDecl(self.parse_macro_decl()?)),
             _ => Err(format!(
                 "expected item declaration at line {} col {}, got {:?}",
                 self.peek().line, self.peek().col, self.peek_kind()
@@ -198,6 +236,69 @@ impl Parser {
             for_type,
             generic_params,
             methods,
+        })
+    }
+
+    fn parse_macro_decl(&mut self) -> Result<MacroDecl, String> {
+        self.expect(TokenKind::Macro)?;
+        let name = self.parse_ident()?;
+        self.expect(TokenKind::LParen)?;
+
+        let mut params = Vec::new();
+        if !self.check(TokenKind::RParen) {
+            loop {
+                let param_name = self.parse_ident()?;
+                self.expect(TokenKind::Colon)?;
+
+                // Check for variadic: `name: ...`
+                let is_variadic = self.check(TokenKind::Dot);
+                if is_variadic {
+                    // Consume ...
+                    self.advance(); // first dot
+                    self.advance(); // second dot
+                    self.advance(); // third dot
+                }
+
+                let ty = if is_variadic {
+                    Type::Named("...".into()) // placeholder for variadic
+                } else {
+                    self.parse_type()?
+                };
+
+                params.push(MacroParam {
+                    name: param_name,
+                    ty,
+                    is_variadic,
+                });
+
+                if self.check(TokenKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(TokenKind::RParen)?;
+
+        // Collect body tokens until ENDMACRO
+        let mut body = Vec::new();
+        while !self.check(TokenKind::EndMacro) && !self.is_at_end() {
+            body.push(self.advance().clone());
+        }
+        self.expect(TokenKind::EndMacro)?;
+
+        // Register macro
+        let decl = MacroDecl {
+            name: name.clone(),
+            params: params.clone(),
+            body: body.clone(),
+        };
+        self.macros.insert(name.clone(), decl);
+
+        Ok(MacroDecl {
+            name,
+            params,
+            body,
         })
     }
 
@@ -478,6 +579,7 @@ impl Parser {
             TokenKind::LBracket => {
                 self.advance();
                 let first = self.parse_type()?;
+                // Array type: [T; N] or [T, N]
                 if self.check(TokenKind::Semicolon) {
                     self.advance();
                     let tok = self.advance();
@@ -491,6 +593,25 @@ impl Parser {
                     };
                     self.expect(TokenKind::RBracket)?;
                     return Ok(Type::Array(Box::new(first), size));
+                }
+                if self.check(TokenKind::Comma) {
+                    let saved_pos = self.pos;
+                    self.advance(); // consume comma
+                    if let TokenKind::IntLit(_) = self.peek_kind() {
+                        let tok = self.advance();
+                        let size = if let TokenKind::IntLit(n) = tok.kind {
+                            n as usize
+                        } else {
+                            return Err(format!(
+                                "expected array length integer at line {} col {}, got {:?}",
+                                tok.line, tok.col, tok.kind
+                            ));
+                        };
+                        self.expect(TokenKind::RBracket)?;
+                        return Ok(Type::Array(Box::new(first), size));
+                    }
+                    // Not an array; restore and fall through to union
+                    self.pos = saved_pos;
                 }
                 let mut types = Vec::with_capacity(2);
                 types.push(first);
@@ -554,6 +675,16 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, String> {
+        // Check for macro call: identifier matching a registered macro
+        if let TokenKind::Ident(name) = &self.peek_kind() {
+            if self.macros.contains_key(name.as_str()) {
+                let name = name.clone();
+                self.expand_macro_call(&name)?;
+                // Recurse to parse the first expanded statement from buffer
+                return self.parse_statement();
+            }
+        }
+
         match self.peek_kind() {
             TokenKind::Var => {
                 self.advance();
@@ -616,6 +747,150 @@ impl Parser {
                 self.peek().line, self.peek().col, self.peek_kind()
             ))
         }
+    }
+
+    // ---------- macro expansion ----------
+
+    fn expand_macro_call(&mut self, macro_name: &str) -> Result<(), String> {
+        let macro_decl = self
+            .macros
+            .get(macro_name)
+            .ok_or_else(|| format!("undeclared macro '{}'", macro_name))?
+            .clone();
+
+        // Consume the macro name token
+        self.advance();
+
+        // Expect opening paren
+        self.expect(TokenKind::LParen)?;
+
+        // Collect argument token groups (split on commas at depth 0)
+        let mut arg_groups: Vec<Vec<Token>> = Vec::new();
+        if !self.check(TokenKind::RParen) {
+            loop {
+                let arg_tokens = self.collect_argument_tokens()?;
+                arg_groups.push(arg_tokens);
+                if self.check(TokenKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
+        }
+        self.expect(TokenKind::RParen)?;
+
+        // Substitute parameters into body
+        let expanded = self.substitute_params(&macro_decl.body, &arg_groups, &macro_decl.params);
+
+        // Push expanded tokens to buffer (reverse order for pop)
+        self.push_expanded(expanded);
+
+        Ok(())
+    }
+
+    fn collect_argument_tokens(&mut self) -> Result<Vec<Token>, String> {
+        let mut tokens = Vec::new();
+        let mut depth: i32 = 0;
+
+        loop {
+            if self.is_at_end() {
+                break;
+            }
+            let tok = self.peek().clone();
+            match tok.kind {
+                TokenKind::RParen => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    tokens.push(self.advance().clone());
+                }
+                TokenKind::RBracket => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    tokens.push(self.advance().clone());
+                }
+                TokenKind::Comma => {
+                    if depth == 0 {
+                        break;
+                    }
+                    tokens.push(self.advance().clone());
+                }
+                TokenKind::LParen | TokenKind::LBracket => {
+                    depth += 1;
+                    tokens.push(self.advance().clone());
+                }
+                TokenKind::Eof => break,
+                _ => {
+                    tokens.push(self.advance().clone());
+                }
+            }
+        }
+
+        Ok(tokens)
+    }
+
+    fn substitute_params(
+        &self,
+        body: &[Token],
+        args: &[Vec<Token>],
+        params: &[MacroParam],
+    ) -> Vec<Token> {
+        let mut result = Vec::new();
+        let mut i = 0;
+
+        while i < body.len() {
+            let tok = &body[i];
+
+            if let TokenKind::Ident(name) = &tok.kind {
+                if let Some(param_idx) = params.iter().position(|p| p.name == *name) {
+                    if params[param_idx].is_variadic {
+                        let variadic_idx = params
+                            .iter()
+                            .position(|p| p.is_variadic)
+                            .unwrap_or(param_idx);
+                        for (offset, arg_tokens) in args
+                            .iter()
+                            .enumerate()
+                            .skip(variadic_idx)
+                        {
+                            if offset > variadic_idx {
+                                result.push(Token::new(
+                                    TokenKind::Comma,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                ));
+                            }
+                            result.extend(arg_tokens.iter().cloned());
+                        }
+                        // Skip `...` after args ident if present
+                        if i + 3 < body.len()
+                            && matches!(body[i + 1].kind, TokenKind::Dot)
+                            && matches!(body[i + 2].kind, TokenKind::Dot)
+                            && matches!(body[i + 3].kind, TokenKind::Dot)
+                        {
+                            i += 4;
+                        } else {
+                            i += 1;
+                        }
+                        continue;
+                    } else {
+                        result.extend(args[param_idx].iter().cloned());
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+
+            result.push(tok.clone());
+            i += 1;
+        }
+
+        result
     }
 
     fn parse_var_decl(&mut self, is_const: bool) -> Result<Statement, String> {

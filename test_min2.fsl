@@ -1,0 +1,6 @@
+MACHINE
+USE MACHINE::io
+FN main(): i32
+    io.init_std_handles()
+    RETURN 0
+ENDFN

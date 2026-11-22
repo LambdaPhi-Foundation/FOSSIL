@@ -1,0 +1,21 @@
+; Test CORE.panic assert macros
+
+MACHINE
+USE MACHINE::panic
+USE CORE::panic
+
+FN main(): i32
+    ; Test assert passing
+    panic.assert(1 == 1, "1 equals 1")
+    panic.assert(2 + 2 == 4, "arithmetic works")
+
+    ; Test assert_eq equivalent
+    VAR x: i32 = 10
+    VAR y: i32 = 10
+    panic.assert(x == y, "x equals y")
+
+    VAR z: i32 = 20
+    panic.assert(x + y == z, "x + y equals z")
+
+    RETURN 0
+ENDFN

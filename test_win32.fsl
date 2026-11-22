@@ -1,0 +1,9 @@
+MODULE win32
+EXTERN FN WriteFile(
+    hFile: ptr[u8],
+    lpBuffer: ptr[u8],
+    nNumberOfBytesToWrite: u32,
+    lpNumberOfBytesWritten: ptr[u32],
+    lpOverlapped: ptr[u8]
+): i32 ENDFN
+ENDMODULE

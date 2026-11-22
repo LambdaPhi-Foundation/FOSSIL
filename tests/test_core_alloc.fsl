@@ -1,0 +1,44 @@
+; Test CORE.alloc Allocator trait via MACHINE.alloc
+
+MACHINE
+USE MACHINE::alloc
+USE CORE::alloc
+
+FN main(): i32
+    ; Initialize global allocator (libc-based)
+    alloc.init_global_allocator()
+
+    ; Test CORE::alloc::box_new
+    VAR boxed = alloc.box_new(42)
+    MATCH boxed
+        CASE b =>
+            ; Verify value
+            IF *b != 42
+                RETURN 1
+            ENDIF
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test alloc/dealloc directly
+    VAR ptr_res = alloc.alloc(64, 8)
+    MATCH ptr_res
+        CASE p =>
+            alloc.dealloc(p, 64, 8)
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test realloc
+    VAR ptr2 = alloc.alloc(32, 8)
+    MATCH ptr2
+        CASE p =>
+            VAR realloc_res = alloc.realloc(p, 32, 64, 8)
+            MATCH realloc_res
+                CASE np =>
+                    alloc.dealloc(np, 64, 8)
+                CASE _ => RETURN 1
+            ENDMATCH
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    RETURN 0
+ENDFN

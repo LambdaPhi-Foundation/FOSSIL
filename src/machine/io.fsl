@@ -1,31 +1,38 @@
 ; MACHINE::IO - Top-level I/O module
 ; Provides Conout, Conin, Conerr submodules and convenience functions
+; Uses MACRO...ENDMACRO for convenience wrappers
 
 MODULE IO
     USE MACHINE::Conout
     USE MACHINE::Conin
     USE MACHINE::Conerr
+    USE MACHINE::io_handles
     USE MACHINE::win32
 
-    ; Re-export submodules for direct access
-    ; USE MACHINE::IO; IO.Conout.write(...)
+    ; Convenience macros - wrap Conout macros with implicit stdout
+    MACRO print(fmt: str, args: ...)
+        VAR h: ptr[u8] = _get_stdout()
+        WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
+    ENDMACRO
 
-    ; Convenience functions
-    FN print(s: str): isize
-        RETURN Conout.write_str(s)
-    ENDFN
+    MACRO println(fmt: str, args: ...)
+        VAR h: ptr[u8] = _get_stdout()
+        WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
+        VAR nl: u8 = '\n' as u8
+        WriteConsoleA(h, &nl, 1, null, null)
+    ENDMACRO
 
-    FN println(s: str): isize
-        RETURN Conout.writeln_str(s)
-    ENDFN
+    MACRO eprint(fmt: str, args: ...)
+        VAR h: ptr[u8] = _get_stderr()
+        WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
+    ENDMACRO
 
-    FN eprint(s: str): isize
-        RETURN Conerr.write_str(s)
-    ENDFN
-
-    FN eprintln(s: str): isize
-        RETURN Conerr.writeln_str(s)
-    ENDFN
+    MACRO eprintln(fmt: str, args: ...)
+        VAR h: ptr[u8] = _get_stderr()
+        WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
+        VAR nl: u8 = '\n' as u8
+        WriteConsoleA(h, &nl, 1, null, null)
+    ENDMACRO
 
     FN read_line(buf: ptr[u8], len: usize): isize
         RETURN Conin.scanline(buf, len)

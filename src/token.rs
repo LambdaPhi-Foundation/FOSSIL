@@ -37,6 +37,8 @@ pub enum TokenKind {
     As,
     Unreachable,
     Reexport,
+    Macro,
+    EndMacro,
     Asm,
     EndAsm,
     Backtick,
@@ -177,6 +179,8 @@ pub fn keyword_or_type(text: &str) -> Option<TokenKind> {
         "null" => Some(Null),
         "ASM" => Some(Asm),
         "ENDASM" => Some(EndAsm),
+        "MACRO" => Some(Macro),
+        "ENDMACRO" => Some(EndMacro),
         _ => None,
     }
 }

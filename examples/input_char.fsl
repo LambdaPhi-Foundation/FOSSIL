@@ -1,0 +1,37 @@
+; examples/input_char.fsl
+; Demonstration: reading a single character from stdin via EXTERN C win32 API calls
+; Declares C functions directly with EXTERN FN (no native IO elements)
+
+MACHINE
+
+EXTERN FN GetStdHandle(nStdHandle: i32): ptr[u8] ENDFN
+EXTERN FN ReadConsoleA(
+    hConsoleInput: ptr[u8],
+    lpBuffer: ptr[u8],
+    nNumberOfCharsToRead: u32,
+    lpNumberOfCharsRead: ptr[u32],
+    pInputControl: ptr[u8]
+): i32 ENDFN
+EXTERN FN WriteConsoleA(
+    hConsoleOutput: ptr[u8],
+    lpBuffer: ptr[u8],
+    nNumberOfCharsToWrite: u32,
+    lpNumberOfCharsWritten: ptr[u32],
+    lpReserved: ptr[u8]
+): i32 ENDFN
+EXTERN FN ExitProcess(uExitCode: u32): void ENDFN
+
+FN main(): i32
+    VAR hIn: ptr[u8] = GetStdHandle(-10)
+    VAR hOut: ptr[u8] = GetStdHandle(-11)
+    VAR c: u8 = 0 as u8
+    VAR read: u32 = 0 as u32
+
+    WriteConsoleA(hOut, "Enter a char: ", 12 as u32, null, null)
+    ReadConsoleA(hIn, &c, 1 as u32, &read, null)
+    WriteConsoleA(hOut, "You typed: ", 11 as u32, null, null)
+    WriteConsoleA(hOut, &c, 1 as u32, null, null)
+    WriteConsoleA(hOut, "\n", 1 as u32, null, null)
+
+    ExitProcess(0 as u32)
+ENDFN

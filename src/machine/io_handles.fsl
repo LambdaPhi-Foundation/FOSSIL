@@ -3,7 +3,13 @@
 
 MODULE io_handles
 
-USE MACHINE::win32
+; Windows API - Handle management
+EXTERN FN GetStdHandle(nStdHandle: i32): ptr[u8] ENDFN
+
+; Standard handle constants
+CONST STD_INPUT_HANDLE: i32 = -10
+CONST STD_OUTPUT_HANDLE: i32 = -11
+CONST STD_ERROR_HANDLE: i32 = -12
 
 ; Cached handles (initialized on first use)
 VAR _stdout_handle: ptr[u8] = null
@@ -12,21 +18,21 @@ VAR _stdin_handle: ptr[u8] = null
 
 FN _get_stdout(): ptr[u8]
     IF _stdout_handle == null
-        _stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE)
+        _stdout_handle := GetStdHandle(STD_OUTPUT_HANDLE)
     ENDIF
     RETURN _stdout_handle
 ENDFN
 
 FN _get_stderr(): ptr[u8]
     IF _stderr_handle == null
-        _stderr_handle = GetStdHandle(STD_ERROR_HANDLE)
+        _stderr_handle := GetStdHandle(STD_ERROR_HANDLE)
     ENDIF
     RETURN _stderr_handle
 ENDFN
 
 FN _get_stdin(): ptr[u8]
     IF _stdin_handle == null
-        _stdin_handle = GetStdHandle(STD_INPUT_HANDLE)
+        _stdin_handle := GetStdHandle(STD_INPUT_HANDLE)
     ENDIF
     RETURN _stdin_handle
 ENDFN

@@ -30,6 +30,7 @@ pub struct Codegen {
     traits: HashMap<String, TraitCodegenDef>,
     impls: Vec<ImplCodegenDef>,
     vtables: Vec<String>,
+    globals: HashMap<String, (String, String)>, // name -> (@.var.name, llvm_type)
 }
 
 #[derive(Clone)]
@@ -126,6 +127,7 @@ impl Codegen {
             traits: HashMap::new(),
             impls: Vec::new(),
             vtables: Vec::new(),
+            globals: HashMap::new(),
         };
         
         // Built-in libc functions (always available)
@@ -242,9 +244,12 @@ impl Codegen {
                         self.imported_modules.insert(short_name, full_path);
                         
                         if let Ok(module) = self.load_machine_module(&imp.path) {
+                            let saved_stack = self.module_stack.clone();
+                            self.module_stack = imp.path.clone();
                             for item in &module.items {
                                 self.emit_module_item(item)?;
                             }
+                            self.module_stack = saved_stack;
                         }
                     }
                 }
@@ -281,6 +286,7 @@ impl Codegen {
                     let llvm_ty = self.ty_to_llvm(&c.ty)?;
                     let init_val = self.emit_expr_const(&c.init)?;
                     let gv_name = format!("@.const.{}", c.name);
+                    self.globals.insert(c.name.clone(), (gv_name.clone(), llvm_ty.clone()));
                     self.global_defs.push(format!(
                         "{} = constant {} {}",
                         gv_name, llvm_ty, init_val
@@ -288,15 +294,15 @@ impl Codegen {
                 }
                 Item::VarDecl(v) => {
                     let llvm_ty = self.ty_to_llvm(&v.ty)?;
+                    let gv_name = format!("@.var.{}", v.name);
+                    self.globals.insert(v.name.clone(), (gv_name.clone(), llvm_ty.clone()));
                     if let Some(init_expr) = &v.init {
                         let init_val = self.emit_expr_const(init_expr)?;
-                        let gv_name = format!("@.var.{}", v.name);
                         self.global_defs.push(format!(
                             "{} = global {} {}",
                             gv_name, llvm_ty, init_val
                         ));
                     } else {
-                        let gv_name = format!("@.var.{}", v.name);
                         self.global_defs.push(format!(
                             "{} = global {} zeroinitializer",
                             gv_name, llvm_ty
@@ -343,6 +349,9 @@ impl Codegen {
                         for_ty: self.ty_to_llvm(&i.for_type).unwrap(),
                         methods: method_map,
                     });
+                }
+                Item::MacroDecl(_) => {
+                    // Macros are expanded during parsing, nothing to emit
                 }
             }
         }
@@ -395,9 +404,6 @@ impl Codegen {
                 self.emit_extern_decl(e)?;
             }
         }
-
-        // Emit built-in MACHINE::IO functions as extern declarations
-        self.emit_machine_io_decls();
 
         // Emit CORE intrinsics (memory operations, etc.)
         self.emit_core_intrinsics();
@@ -477,6 +483,15 @@ impl Codegen {
             }
             Item::ExternDecl(e) => {
                 self.emit_extern_decl(e)?;
+                let mut params = Vec::new();
+                for p in &e.params {
+                    params.push((p.name.clone(), self.ty_to_llvm(&p.ty)?));
+                }
+                let ret_ty = self.ty_to_llvm(&e.return_type)?;
+                self.functions.insert(
+                    e.name.clone(),
+                    FnSig { name: e.name.clone(), params, ret_ty },
+                );
             }
             Item::EnumDecl(e) => {
                 let mut variants = Vec::new();
@@ -540,6 +555,7 @@ impl Codegen {
                 let llvm_ty = self.ty_to_llvm(&c.ty)?;
                 let init_val = self.emit_expr_const(&c.init)?;
                 let gv_name = format!("@.const.{}", c.name);
+                self.globals.insert(c.name.clone(), (gv_name.clone(), llvm_ty.clone()));
                 self.global_defs.push(format!(
                     "{} = constant {} {}",
                     gv_name, llvm_ty, init_val
@@ -547,282 +563,26 @@ impl Codegen {
             }
             Item::VarDecl(VarDecl { name, ty, init, .. }) => {
                 let llvm_ty = self.ty_to_llvm(ty)?;
+                let gv_name = format!("@.var.{}", name);
+                self.globals.insert(name.clone(), (gv_name.clone(), llvm_ty.clone()));
                 if let Some(init_expr) = init {
                     let init_val = self.emit_expr_const(init_expr)?;
-                    let gv_name = format!("@.var.{}", name);
                     self.global_defs.push(format!(
                         "{} = global {} {}",
                         gv_name, llvm_ty, init_val
                     ));
                 } else {
-                    let gv_name = format!("@.var.{}", name);
                     self.global_defs.push(format!(
                         "{} = global {} zeroinitializer",
                         gv_name, llvm_ty
                     ));
                 }
             }
+            Item::MacroDecl(_) => {
+                // Macros are expanded during parsing, nothing to emit
+            }
         }
         Ok(())
-    }
-
-    fn add_machine_io_functions(&mut self) {
-        self.add_win32_functions();
-        self.add_conout_functions();
-        self.add_conin_functions();
-        self.add_conerr_functions();
-        self.add_io_convenience_functions();
-    }
-
-    fn add_win32_functions(&mut self) {
-        self.functions.insert("GetStdHandle".into(), FnSig {
-            name: "GetStdHandle".into(),
-            params: vec![("nStdHandle".into(), "i32".into())],
-            ret_ty: "i8*".into(),
-        });
-        self.functions.insert("GetCurrentProcess".into(), FnSig {
-            name: "GetCurrentProcess".into(),
-            params: vec![],
-            ret_ty: "i8*".into(),
-        });
-        self.functions.insert("WriteConsoleA".into(), FnSig {
-            name: "WriteConsoleA".into(),
-            params: vec![
-                ("hConsoleOutput".into(), "i8*".into()),
-                ("lpBuffer".into(), "i8*".into()),
-                ("nNumberOfCharsToWrite".into(), "i32".into()),
-                ("lpNumberOfCharsWritten".into(), "i32*".into()),
-                ("lpReserved".into(), "i8*".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("ReadConsoleA".into(), FnSig {
-            name: "ReadConsoleA".into(),
-            params: vec![
-                ("hConsoleInput".into(), "i8*".into()),
-                ("lpBuffer".into(), "i8*".into()),
-                ("nNumberOfCharsToRead".into(), "i32".into()),
-                ("lpNumberOfCharsRead".into(), "i32*".into()),
-                ("pInputControl".into(), "i8*".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("WriteFile".into(), FnSig {
-            name: "WriteFile".into(),
-            params: vec![
-                ("hFile".into(), "i8*".into()),
-                ("lpBuffer".into(), "i8*".into()),
-                ("nNumberOfBytesToWrite".into(), "i32".into()),
-                ("lpNumberOfBytesWritten".into(), "i32*".into()),
-                ("lpOverlapped".into(), "i8*".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("ReadFile".into(), FnSig {
-            name: "ReadFile".into(),
-            params: vec![
-                ("hFile".into(), "i8*".into()),
-                ("lpBuffer".into(), "i8*".into()),
-                ("nNumberOfBytesToRead".into(), "i32".into()),
-                ("lpNumberOfBytesRead".into(), "i32*".into()),
-                ("lpOverlapped".into(), "i8*".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("FlushFileBuffers".into(), FnSig {
-            name: "FlushFileBuffers".into(),
-            params: vec![("hFile".into(), "i8*".into())],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("ExitProcess".into(), FnSig {
-            name: "ExitProcess".into(),
-            params: vec![("uExitCode".into(), "i32".into())],
-            ret_ty: "void".into(),
-        });
-        self.functions.insert("GetConsoleMode".into(), FnSig {
-            name: "GetConsoleMode".into(),
-            params: vec![
-                ("hConsoleHandle".into(), "i8*".into()),
-                ("lpMode".into(), "i32*".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("SetConsoleMode".into(), FnSig {
-            name: "SetConsoleMode".into(),
-            params: vec![
-                ("hConsoleHandle".into(), "i8*".into()),
-                ("dwMode".into(), "i32".into()),
-            ],
-            ret_ty: "i32".into(),
-        });
-    }
-
-    fn add_conout_functions(&mut self) {
-        self.functions.insert("Conout.write".into(), FnSig {
-            name: "Conout.write".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conout.write_str".into(), FnSig {
-            name: "Conout.write_str".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conout.writeln".into(), FnSig {
-            name: "Conout.writeln".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conout.writeln_str".into(), FnSig {
-            name: "Conout.writeln_str".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conout.flush".into(), FnSig {
-            name: "Conout.flush".into(),
-            params: vec![],
-            ret_ty: "void".into(),
-        });
-        self.functions.insert("Conout.handle".into(), FnSig {
-            name: "Conout.handle".into(),
-            params: vec![],
-            ret_ty: "i8*".into(),
-        });
-    }
-
-    fn add_conin_functions(&mut self) {
-        self.functions.insert("Conin.read".into(), FnSig {
-            name: "Conin.read".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conin.scanline".into(), FnSig {
-            name: "Conin.scanline".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("max_len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conin.read_char".into(), FnSig {
-            name: "Conin.read_char".into(),
-            params: vec![],
-            ret_ty: "i32".into(),
-        });
-        self.functions.insert("Conin.read_str".into(), FnSig {
-            name: "Conin.read_str".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conin.handle".into(), FnSig {
-            name: "Conin.handle".into(),
-            params: vec![],
-            ret_ty: "i8*".into(),
-        });
-    }
-
-    fn add_conerr_functions(&mut self) {
-        self.functions.insert("Conerr.write".into(), FnSig {
-            name: "Conerr.write".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conerr.write_str".into(), FnSig {
-            name: "Conerr.write_str".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conerr.writeln".into(), FnSig {
-            name: "Conerr.writeln".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conerr.writeln_str".into(), FnSig {
-            name: "Conerr.writeln_str".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("Conerr.flush".into(), FnSig {
-            name: "Conerr.flush".into(),
-            params: vec![],
-            ret_ty: "void".into(),
-        });
-        self.functions.insert("Conerr.handle".into(), FnSig {
-            name: "Conerr.handle".into(),
-            params: vec![],
-            ret_ty: "i8*".into(),
-        });
-    }
-
-    fn add_io_convenience_functions(&mut self) {
-        self.functions.insert("print".into(), FnSig {
-            name: "print".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("println".into(), FnSig {
-            name: "println".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("eprint".into(), FnSig {
-            name: "eprint".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("eprintln".into(), FnSig {
-            name: "eprintln".into(),
-            params: vec![("s".into(), "ptr".into())],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("read_line".into(), FnSig {
-            name: "read_line".into(),
-            params: vec![
-                ("buf".into(), "i8*".into()),
-                ("len".into(), "i64".into()),
-            ],
-            ret_ty: "i64".into(),
-        });
-        self.functions.insert("exit".into(), FnSig {
-            name: "exit".into(),
-            params: vec![("code".into(), "i32".into())],
-            ret_ty: "void".into(),
-        });
-    }
-
-    fn emit_machine_io_decls(&mut self) {
-        self.global_defs.push("declare i8* @GetStdHandle(i32)".into());
-        self.global_defs.push("declare i8* @GetCurrentProcess()".into());
-        self.global_defs.push("declare i32 @WriteConsoleA(i8*, i8*, i32, i32*, i8*)".into());
-        self.global_defs.push("declare i32 @ReadConsoleA(i8*, i8*, i32, i32*, i8*)".into());
-        self.global_defs.push("declare i32 @WriteFile(i8*, i8*, i32, i32*, i8*)".into());
-        self.global_defs.push("declare i32 @ReadFile(i8*, i8*, i32, i32*, i8*)".into());
-        self.global_defs.push("declare i32 @FlushFileBuffers(i8*)".into());
-        self.global_defs.push("declare void @ExitProcess(i32)".into());
-        self.global_defs.push("declare i32 @GetConsoleMode(i8*, i32*)".into());
-        self.global_defs.push("declare i32 @SetConsoleMode(i8*, i32)".into());
-        
-        // puts/putchar for backwards compatibility
-        self.global_defs.push("declare i32 @puts(i8*)".into());
-        self.global_defs.push("declare i32 @putchar(i32)".into());
     }
 
     fn emit_core_intrinsics(&mut self) {
@@ -1531,6 +1291,16 @@ Ok(())
                         )));
                     }
                     self.line(&format!("store {} {}, ptr {}", ty, val_str, alloca))?;
+                } else if let Some((gv_name, gv_ty)) = self.globals.get(name) {
+                    let gv_name = gv_name.clone();
+                    let gv_ty = gv_ty.clone();
+                    if gv_ty != val_ty {
+                        return Err(CodegenError::Msg(format!(
+                            "type mismatch assigning to '{}': expected {}, got {}",
+                            name, gv_ty, val_ty
+                        )));
+                    }
+                    self.line(&format!("store {} {}, ptr {}", gv_ty, val_str, gv_name))?;
                 } else {
                     return Err(CodegenError::Msg(format!(
                         "undeclared variable '{}'",
@@ -1688,6 +1458,15 @@ Ok(())
                     let loaded = self.new_reg();
                     self.line(&format!("{} = load {}, ptr {}", loaded, ty, alloca))?;
                     Ok(format!("{} {}", ty, loaded))
+                } else if let Some((gv_name, gv_ty)) = self.globals.get(name) {
+                    let gv_name = gv_name.clone();
+                    let gv_ty = gv_ty.clone();
+                    let loaded = self.new_reg();
+                    self.line(&format!(
+                        "{} = load {}, ptr {}",
+                        loaded, gv_ty, gv_name
+                    ))?;
+                    Ok(format!("{} {}", gv_ty, loaded))
                 } else {
                     let mut found_variant = None;
                     for (en, edef) in &self.enums {

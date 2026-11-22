@@ -1,17 +1,18 @@
 ; Conout - Standard Output (STDOUT)
 ; Provides write, writeln, write_str, writeln_str, flush, handle
+; Uses MACRO...ENDMACRO for abstraction (C preprocessor style)
 
 MODULE Conout
     USE MACHINE::io_handles
     USE MACHINE::win32
 
-    ; Write bytes to stdout
-    ; Returns number of bytes written, or -1 on error
-    FN write(buf: ptr[u8], len: usize): isize
-        VAR h = _get_stdout()
+    ; Core write: bytes to handle via WriteConsoleA/WriteFile
+    ; stream: pointer to Write implementation (ignored here, uses _get_stdout directly)
+    FN write(stream: ptr[Write], buf: ptr[u8], len: usize): isize
+        VAR h: ptr[u8] = _get_stdout()
         VAR written: u32 = 0
         ; Try WriteConsoleA first (handles Unicode, colors)
-        VAR result = WriteConsoleA(h, buf, len as u32, &written, null)
+        VAR result: i32 = WriteConsoleA(h, buf, len as u32, &written, null)
         IF result != 0
             RETURN written as isize
         ENDIF
@@ -24,46 +25,50 @@ MODULE Conout
     ENDFN
 
     ; Write string to stdout
-    FN write_str(s: str): isize
-        RETURN write(s.ptr, s.len)
+    FN write_str(stream: ptr[Write], s: str): isize
+        RETURN write(stream, s.ptr, s.len)
     ENDFN
 
-    ; Write bytes + newline
-    FN writeln(buf: ptr[u8], len: usize): isize
-        VAR n = write(buf, len)
-        IF n < 0
-            RETURN n
+    ; Data-oriented writeln: stream + format string
+    ; UFCS: Conout.writeln("hello") or writeln(Conout, "hello")
+    ; Returns number of bytes written, or -1 on error
+    FN writeln(stream: ptr[Write], fmt: str): isize
+        VAR h: ptr[u8] = _get_stdout()
+        VAR result: i32 = WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
+        IF result == 0
+            result := WriteFile(h, fmt.ptr, fmt.len as u32, null, null)
+            IF result == 0
+                RETURN -1
+            ENDIF
         ENDIF
         VAR nl: u8 = '\n' as u8
-        VAR m = write(&nl, 1)
-        IF m < 0
-            RETURN m
+        result := WriteConsoleA(h, &nl, 1, null, null)
+        IF result == 0
+            result := WriteFile(h, &nl, 1, null, null)
+            IF result == 0
+                RETURN -1
+            ENDIF
         ENDIF
-        RETURN n + m
+        RETURN fmt.len as isize + 1
     ENDFN
 
-    ; Write string + newline
-    FN writeln_str(s: str): isize
-        VAR n = write_str(s)
-        IF n < 0
-            RETURN n
-        ENDIF
+    ; Convenience macro: implicit stdout (C preprocessor style)
+    ; writeln("hello") -> writes to stdout + newline
+    MACRO writeln(fmt: str, args: ...)
+        VAR h: ptr[u8] = _get_stdout()
+        WriteConsoleA(h, fmt.ptr, fmt.len as u32, null, null)
         VAR nl: u8 = '\n' as u8
-        VAR m = write(&nl, 1)
-        IF m < 0
-            RETURN m
-        ENDIF
-        RETURN n + m
-    ENDFN
+        WriteConsoleA(h, &nl, 1, null, null)
+    ENDMACRO
 
     ; Flush stdout
-    FN flush(): void
-        VAR h = _get_stdout()
+    FN flush(stream: ptr[Write]): void
+        VAR h: ptr[u8] = _get_stdout()
         FlushFileBuffers(h)
     ENDFN
 
     ; Get raw handle for advanced use
-    FN handle(): ptr[u8]
+    FN handle(stream: ptr[Write]): ptr[u8]
         RETURN _get_stdout()
     ENDFN
 ENDMODULE

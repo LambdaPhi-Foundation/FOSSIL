@@ -1,0 +1,46 @@
+; MACHINE.alloc — libc-based allocator implementation
+; Implements CORE.alloc.Allocator using libc malloc/free
+
+MACHINE
+MODULE alloc
+    USE CORE::alloc
+    USE MACHINE::win32
+    USE CORE::err
+
+    EXTERN FN malloc(size: u64): ptr[u8] ENDFN
+    EXTERN FN free(ptr: ptr[u8]): void ENDFN
+    EXTERN FN realloc(ptr: ptr[u8], size: u64): ptr[u8] ENDFN
+    EXTERN FN aligned_alloc(align: u64, size: u64): ptr[u8] ENDFN
+
+    STRUCT LibcAllocator
+    ENDSTRUCT
+
+    IMPL CORE::alloc::Allocator FOR LibcAllocator
+        FN alloc(self: ptr[void], size: u64, align: u64): [ptr[u8], Error]
+            VAR ptr = aligned_alloc(align, size)
+            IF ptr == null
+                RETURN CORE::err::error_oom()
+            ENDIF
+            RETURN ptr
+        ENDFN
+
+        FN dealloc(self: ptr[void], ptr: ptr[u8], size: u64, align: u64): void
+            free(ptr)
+        ENDFN
+
+        FN realloc(self: ptr[void], ptr: ptr[u8], old_size: u64, new_size: u64, align: u64): [ptr[u8], Error]
+            VAR new_ptr = realloc(ptr, new_size)
+            IF new_ptr == null
+                RETURN CORE::err::error_oom()
+            ENDIF
+            RETURN new_ptr
+        ENDFN
+    ENDIMPL
+
+    VAR _libc_allocator: LibcAllocator = LibcAllocator {}
+
+    FN init_global_allocator(): void
+        CORE.alloc.set_global_allocator(&_libc_allocator)
+    ENDFN
+
+ENDMODULE

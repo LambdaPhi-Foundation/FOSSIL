@@ -1,0 +1,21 @@
+; examples/print_hello.fsl
+; Demonstration: printing to stdout via EXTERN C win32 API calls
+; Declares C functions directly with EXTERN FN (no native IO elements)
+
+MACHINE
+
+EXTERN FN GetStdHandle(nStdHandle: i32): ptr[u8] ENDFN
+EXTERN FN WriteConsoleA(
+    hConsoleOutput: ptr[u8],
+    lpBuffer: ptr[u8],
+    nNumberOfCharsToWrite: u32,
+    lpNumberOfCharsWritten: ptr[u32],
+    lpReserved: ptr[u8]
+): i32 ENDFN
+EXTERN FN ExitProcess(uExitCode: u32): void ENDFN
+
+FN main(): i32
+    VAR h: ptr[u8] = GetStdHandle(-11)
+    WriteConsoleA(h, "Hello, World!", 13 as u32, null, null)
+    ExitProcess(0 as u32)
+ENDFN

@@ -1,0 +1,38 @@
+; Test CORE.fmt format macro
+
+MACHINE
+USE MACHINE::io
+USE CORE::io
+USE CORE::fmt
+
+FN main(): i32
+    io.init_std_handles()
+
+    ; Test format macro with basic types
+    VAR w = io.stdout()
+    ; Test integer formatting
+    VAR res = fmt.format(w, "int: {}, hex: {}\n", 42, 0x2A)
+    MATCH res
+        CASE n: u64 =>
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test string formatting
+    VAR res2 = fmt.format(w, "str: {}\n", "hello")
+    MATCH res2
+        CASE n: u64 =>
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test multiple args
+    VAR res3 = fmt.format(w, "a={} b={} c={}\n", 1, 2, 3)
+    MATCH res3
+        CASE n: u64 =>
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test CORE.io.println macro (uses format internally)
+    io.println("println macro: {} {}", "hello", 123)
+
+    RETURN 0
+ENDFN

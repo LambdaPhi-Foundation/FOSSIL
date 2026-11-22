@@ -1,0 +1,31 @@
+; Test CORE.io Write trait via MACHINE.io dynamic dispatch
+
+MACHINE
+USE MACHINE::io
+USE CORE::io
+USE MACHINE::io_handles
+
+FN main(): i32
+    ; Initialize std handles (sets up CORE::io stdout/stderr)
+    io.init_std_handles()
+
+    ; Test CORE::io::Write trait via dynamic dispatch
+    VAR w = io.stdout()
+    VAR res = w.write_str("Hello from CORE::io::Write trait!\n")
+    MATCH res
+        CASE n: u64 => 
+        CASE _ => RETURN 1
+    ENDMATCH
+
+    ; Test CORE::io::println macro
+    io.println("Testing CORE::io::println macro")
+
+    ; Test CORE::io::eprintln macro  
+    io.eprintln("Testing CORE::io::eprintln macro")
+
+    ; Test MACHINE.io convenience functions (backward compat)
+    VAR n = io.println("MACHINE.io.println works")
+    VAR m = io.eprintln("MACHINE.io.eprintln works")
+
+    RETURN 0
+ENDFN

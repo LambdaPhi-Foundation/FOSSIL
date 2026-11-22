@@ -1,0 +1,29 @@
+; examples/writeln_macro.fsl
+; Demonstration: using the writeln MACRO (C preprocessor style)
+
+MACHINE
+
+EXTERN FN GetStdHandle(nStdHandle: i32): ptr[u8] ENDFN
+EXTERN FN WriteConsoleA(
+    hConsoleOutput: ptr[u8],
+    lpBuffer: ptr[u8],
+    nNumberOfCharsToWrite: i32,
+    lpNumberOfCharsWritten: ptr[u32],
+    lpReserved: ptr[u8]
+): i32 ENDFN
+
+CONST STD_OUTPUT_HANDLE: i32 = -11
+
+MACRO writeln(buffer: ptr[u8], length: i32, args: ...)
+    VAR h: ptr[u8] = GetStdHandle(STD_OUTPUT_HANDLE)
+    WriteConsoleA(h, buffer, length, null, null)
+    VAR nl: u8 = '\n' as u8
+    WriteConsoleA(h, &nl, 1, null, null)
+ENDMACRO
+
+FN main(): i32
+    VAR s1: ptr[u8] = "Hello, World!"
+    writeln(s1, 13)
+    
+    RETURN 0
+ENDFN
