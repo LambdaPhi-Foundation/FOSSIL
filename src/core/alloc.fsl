@@ -3,8 +3,8 @@
 ; Uses tagged unions directly: [T, Error] for fallible, [T, void] for optional
 
 MODULE alloc
-    USE CORE.err
-    USE CORE.slice
+    USE CORE::err
+    USE CORE::slice
 
     ; --- Allocator Trait (Contract Only) ---
 
@@ -30,10 +30,10 @@ MODULE alloc
 
     ; --- Global Allocator Registry ---
 
-    VAR _global_allocator: [ptr[Allocator], void] = _  ; None = _
+    VAR _global_allocator: [ptr[Allocator], void] = 0
 
     FN set_global_allocator(alloc: ptr[Allocator]): void
-        _global_allocator = alloc
+        _global_allocator := alloc
     ENDFN
 
     FN get_global_allocator(): ptr[Allocator]
@@ -70,5 +70,12 @@ MODULE alloc
             CASE _ => RETURN _  ; propagate error
         ENDMATCH
     ENDFN
+
+    ; --- C-Backed Allocator (implemented in runtime.c) ---
+
+    EXTERN FN core_alloc_malloc(size: u64, align: u64): [ptr[u8], Error] ENDFN
+    EXTERN FN core_alloc_free(ptr: ptr[u8], size: u64, align: u64): void ENDFN
+    EXTERN FN core_alloc_realloc(ptr: ptr[u8], old_size: u64, new_size: u64, align: u64): [ptr[u8], Error] ENDFN
+    EXTERN FN core_alloc_init(): void ENDFN
 
 ENDMODULE

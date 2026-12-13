@@ -2,8 +2,8 @@
 ; No heap allocation, just (ptr, len) pairs
 
 MODULE slice
-    USE CORE.mem
-    USE CORE.err
+    USE CORE::mem
+    USE CORE::err
 
     ; Generic slice: fat pointer (ptr + len)
     STRUCT slice[T]

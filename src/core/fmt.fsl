@@ -2,9 +2,9 @@
 ; Uses tagged unions directly: [usize, Error] for fallible, [T, void] for optional
 
 MODULE fmt
-    USE CORE.slice
-    USE CORE.io
-    USE CORE.err
+    USE CORE::slice
+    USE CORE::io
+    USE CORE::err
 
     ; --- Format Specification (compile-time) ---
 

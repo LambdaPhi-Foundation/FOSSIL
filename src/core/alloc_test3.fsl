@@ -1,0 +1,19 @@
+MODULE test
+    TRAIT Foo
+        FN foo(): i32
+        ENDFN
+    ENDTRAIT
+    
+    STRUCT Bar
+    ENDSTRUCT
+    
+    IMPL Foo FOR Bar
+        FN foo(self: ptr[void]): i32
+            RETURN 0
+        ENDFN
+    ENDIMPL
+    
+    FN bar(): i32
+        RETURN 0
+    ENDFN
+ENDMODULE

@@ -1,0 +1,11 @@
+MODULE test
+    VAR _global: i32 = 0
+    
+    FN set_global(x: i32): void
+        _global = x
+    ENDFN
+    
+    FN get_global(): i32
+        RETURN _global
+    ENDFN
+ENDMODULE

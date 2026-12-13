@@ -2,7 +2,7 @@
 ; Map to LLVM atomicrmw/cmpxchg
 
 MODULE atomic
-    USE CORE.err
+    USE CORE::err
 
     ; --- Atomic Types (zero-sized wrappers) ---
 

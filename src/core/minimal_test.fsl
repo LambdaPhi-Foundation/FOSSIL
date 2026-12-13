@@ -1,0 +1,9 @@
+MODULE test
+    FN foo(): i32
+        RETURN 0
+    ENDFN
+    
+    FN bar(): i32
+        RETURN 1
+    ENDFN
+ENDMODULE

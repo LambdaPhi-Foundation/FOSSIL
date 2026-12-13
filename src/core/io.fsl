@@ -2,9 +2,9 @@
 ; Uses tagged unions directly: [u64, Error] for fallible, [T, void] for optional
 
 MODULE io
-    USE CORE.slice
-    USE CORE.err
-    USE CORE.fmt
+    USE CORE::slice
+    USE CORE::err
+    USE CORE::fmt
 
     ; --- Write Trait ---
 
@@ -18,7 +18,7 @@ MODULE io
             WHILE written < buf.len
                 VAR res = self.write(buf.slice(written, buf.len))
                 MATCH res
-                    CASE n: u64 => written = written + n
+                    CASE n: u64 => written := written + n
                     CASE _ => RETURN _  ; propagate error
                 ENDMATCH
             ENDWHILE
@@ -51,11 +51,11 @@ MODULE io
     VAR _stderr: [ptr[Write], void] = _
 
     FN set_stdout(w: ptr[Write]): void
-        _stdout = w
+        _stdout := w
     ENDFN
 
     FN set_stderr(w: ptr[Write]): void
-        _stderr = w
+        _stderr := w
     ENDFN
 
     FN stdout(): [ptr[Write], Error]
@@ -105,5 +105,13 @@ MODULE io
             CASE _ => _
         ENDMATCH
     ENDMACRO
+
+    ; --- C-Backed Standard I/O (implemented in runtime.c) ---
+
+    EXTERN FN core_io_write_stdout(buf: ptr[u8], len: u64): [u64, Error] ENDFN
+    EXTERN FN core_io_write_stderr(buf: ptr[u8], len: u64): [u64, Error] ENDFN
+    EXTERN FN core_io_flush_stdout(): [void, Error] ENDFN
+    EXTERN FN core_io_flush_stderr(): [void, Error] ENDFN
+    EXTERN FN core_io_init(): void ENDFN
 
 ENDMODULE

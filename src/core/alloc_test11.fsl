@@ -1,0 +1,6 @@
+MODULE test
+    VAR x: i32 = 0
+    FN foo(): i32
+        RETURN 0
+    ENDFN
+ENDMODULE

@@ -71,6 +71,11 @@ impl<'a> Lexer<'a> {
                     self.col += 2;
                     return Token::new(TokenKind::Eq, start, self.pos, line, col);
                 }
+                if self.peek_next() == b'>' {
+                    self.pos += 2;
+                    self.col += 2;
+                    return Token::new(TokenKind::FatArrow, start, self.pos, line, col);
+                }
                 self.consume_token(TokenKind::EqSign)
             }
             b'!' => {
@@ -95,11 +100,6 @@ impl<'a> Lexer<'a> {
                 self.consume_token(TokenKind::Lt)
             }
             b'>' => {
-                if self.peek_next() == b'=' {
-                    self.pos += 2;
-                    self.col += 2;
-                    return Token::new(TokenKind::Ge, start, self.pos, line, col);
-                }
                 if self.peek_next() == b'>' {
                     self.pos += 2;
                     self.col += 2;

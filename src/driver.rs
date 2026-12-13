@@ -5,6 +5,9 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+static RUNTIME_OBJ: OnceLock<PathBuf> = OnceLock::new();
 
 /// Locates a working Clang binary on the system.
 pub fn find_clang() -> Result<PathBuf, String> {
@@ -89,6 +92,13 @@ pub fn compile_ir_to_binary(
 ) -> Result<(), String> {
     let clang = find_clang()?;
 
+    // Get or compile runtime object file (for MACHINE mode)
+    let runtime_obj = if is_machine {
+        Some(get_or_compile_runtime_obj(&clang)?)
+    } else {
+        None
+    };
+
     // Create a temporary .ll file
     let temp_dir = env::temp_dir();
     let temp_ll_name = format!("carnax_build_{}_{}.ll", std::process::id(), fastrand());
@@ -135,9 +145,12 @@ pub fn compile_ir_to_binary(
             ));
         }
 
-        // Step 2: Link object file to executable
+        // Step 2: Link object file + runtime to executable
         let mut cmd2 = Command::new(&clang);
         cmd2.arg(&temp_obj);
+        if let Some(ref rt_obj) = runtime_obj {
+            cmd2.arg(rt_obj);
+        }
         cmd2.arg("-o").arg(output_path);
 
         let output2 = match cmd2.output() {
@@ -168,6 +181,9 @@ pub fn compile_ir_to_binary(
     // For NO_MACHINE or object file output, use single step
     let mut cmd = Command::new(&clang);
     cmd.arg(&temp_ll);
+    if let Some(ref rt_obj) = runtime_obj {
+        cmd.arg(rt_obj);
+    }
     cmd.arg("-o").arg(output_path);
     cmd.arg("-Wno-override-module");
 
@@ -310,4 +326,57 @@ fn fastrand() -> u64 {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     now as u64
+}
+
+/// Compiles runtime.c to an object file (cached).
+fn get_or_compile_runtime_obj(clang: &Path) -> Result<PathBuf, String> {
+    if let Some(cached) = RUNTIME_OBJ.get() {
+        return Ok(cached.clone());
+    }
+
+    let temp_dir = env::temp_dir();
+    let runtime_obj = temp_dir.join("carnax_runtime.o");
+    let runtime_src = PathBuf::from("src/runtime.c");
+
+    // Check if source exists relative to current dir or workspace root
+    let runtime_src = if runtime_src.exists() {
+        runtime_src
+    } else {
+        // Try from workspace root
+        let cwd = env::current_dir().map_err(|e| format!("Failed to get cwd: {}", e))?;
+        cwd.join("src/runtime.c")
+    };
+
+    if !runtime_src.exists() {
+        return Err(format!("Runtime source not found at {}", runtime_src.display()));
+    }
+
+    // Only compile if object doesn't exist or source is newer
+    let needs_compile = !runtime_obj.exists()
+        || fs::metadata(&runtime_src).ok()
+            .and_then(|m| m.modified().ok())
+            > fs::metadata(&runtime_obj).ok().and_then(|m| m.modified().ok());
+
+    if needs_compile {
+        let mut cmd = Command::new(clang);
+        cmd.arg(&runtime_src);
+        cmd.arg("-c");
+        cmd.arg("-o").arg(&runtime_obj);
+        cmd.arg("-O2");
+
+        let output = match cmd.output() {
+            Ok(out) => out,
+            Err(e) => {
+                return Err(format!("Failed to compile runtime.c: {}", e));
+            }
+        };
+
+        if !output.status.success() {
+            let err_msg = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Runtime compilation failed:\n{}", err_msg));
+        }
+    }
+
+    RUNTIME_OBJ.set(runtime_obj.clone()).ok();
+    Ok(runtime_obj)
 }

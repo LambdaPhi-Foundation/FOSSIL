@@ -1,0 +1,10 @@
+MODULE test
+    TRAIT Foo
+        FN foo(): i32
+        ENDFN
+    ENDTRAIT
+    
+    FN bar(): i32
+        RETURN 0
+    ENDFN
+ENDMODULE

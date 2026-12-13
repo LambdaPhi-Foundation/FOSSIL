@@ -2,9 +2,9 @@
 ; Platform-specific abort, direct stderr write
 
 MODULE panic
-    USE CORE.io
-    USE CORE.fmt
-    USE CORE.err
+    USE CORE::io
+    USE CORE::fmt
+    USE CORE::err
 
     ; Platform-specific abort
     EXTERN FN abort() ENDFN

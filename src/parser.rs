@@ -984,6 +984,10 @@ impl Parser {
         while self.check(TokenKind::Case) {
             self.advance(); // consume CASE
             let pattern = self.parse_pattern()?;
+            // Optional => for backward compatibility
+            if self.check(TokenKind::FatArrow) {
+                self.advance(); // consume =>
+            }
             let body = self.parse_block()?;
             arms.push(MatchArm { pattern, body });
         }
@@ -1523,13 +1527,15 @@ impl Parser {
                     object: Box::new(expr),
                     member,
                 };
-            } else if self.check(TokenKind::LBracket) {
+                } else if self.check(TokenKind::LBracket) {
                 // Check if this is generic instantiation (only on identifiers, and next token looks like a type)
                 if let Expr::Ident(_) = &expr {
-                    // Peek next token to see if it could be a type
-                    let next_token = self.peek_kind();
-                    let is_type_start = matches!(next_token,
-                        TokenKind::Ident(_) |
+                    // Peek at the token after '[' to see if it could be a type
+                    let saved_bracket_pos = self.pos;
+                    self.advance(); // consume '['
+                    let next_after_bracket = (*self.peek_kind()).clone();
+                    self.pos = saved_bracket_pos; // restore
+                    let is_type_start = matches!(next_after_bracket,
                         TokenKind::Ptr |
                         TokenKind::Own |
                         TokenKind::LParen |
